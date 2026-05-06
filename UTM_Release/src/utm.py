@@ -97,7 +97,7 @@ class ReferenceWidget(ttk.LabelFrame):
         self.apply_btn.pack(side=tk.RIGHT)
 
         # Range info (secondary color, smaller font)
-        self.info_label = ttk.Label(content_frame, text="Range valid: 1k-100k ohm", 
+        self.info_label = ttk.Label(content_frame, text="Range valid: 1k-2M ohm", 
                                    font=('Segoe UI', 8), foreground='gray')
         self.info_label.pack(anchor='w', pady=(2, 0))
         
@@ -113,20 +113,21 @@ class ReferenceWidget(ttk.LabelFrame):
         self.rref_display_label.pack(anchor='w', pady=(2, 0))
 
         # Default value
-        self.set_value(10000) # 10k default
+        self.set_value(990000) # 10k default
 
     def update_rref_display(self, value):
         """Update the real-time Rref display label"""
         try:
             val_float = float(value)
-            if val_float >= 1000:
+            if val_float >= 1000000: # Jika 1 Juta atau lebih, tampilkan format M
+                display_str = f"Current Rref: {val_float/1000000:.2f} MΩ"
+            elif val_float >= 1000:
                 display_str = f"Current Rref: {val_float/1000:.2f} kΩ"
             else:
                 display_str = f"Current Rref: {val_float:.1f} Ω"
             self.rref_display_var.set(display_str)
         except ValueError:
             self.rref_display_var.set("Current Rref: - Ω")
-
 
     def _validate_input(self, *args):
         val = self.value_var.get().strip()
@@ -141,12 +142,12 @@ class ReferenceWidget(ttk.LabelFrame):
             else:
                 num_part = float(clean_val)
             
-            if 1000 <= num_part <= 100000:
+            if 1000 <= num_part <= 2000000:
                 self._set_error(None)
                 self.apply_btn.state(['!disabled'])
                 self.entry.state(['!invalid'])
             else:
-                self._set_error("Nilai harus antara 1k-100k ohm")
+                self._set_error("Nilai harus antara 1k-2M ohm")
                 self.apply_btn.state(['disabled'])
                 self.entry.state(['invalid'])
         except ValueError:
@@ -245,7 +246,14 @@ class UTMInterface:
         
         self.setup_gui()
         self.setup_plots()
+        self.root.after(200, self.periodic_ui_update)
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+    
+    def periodic_ui_update(self):
+        """Update grafik setiap 200ms di jalur utama (Main Thread)"""
+        if self.is_collecting:
+            self.update_plots()
+        self.root.after(200, self.periodic_ui_update)
 
     def format_resistance(self, resistance_value):
         """Format resistance value with appropriate unit (Ω or kΩ)"""
@@ -288,7 +296,7 @@ class UTMInterface:
         conn_frame.grid(row=0, column=0, columnspan=4, padx=5, pady=5, sticky="ew")
         
         ttk.Label(conn_frame, text="Baud:").grid(row=0, column=0, padx=5, pady=5, sticky="e")
-        self.baud_var = tk.StringVar(value="115200")
+        self.baud_var = tk.StringVar(value="9600")
         self.baud_combo = ttk.Combobox(conn_frame, textvariable=self.baud_var, width=10, values=["9600","115200","230400","460800"], state="readonly")
         self.baud_combo.grid(row=0, column=1, padx=5, pady=5, sticky="w")
         ttk.Label(conn_frame, text="→").grid(row=0, column=2, padx=5, pady=5)
@@ -672,6 +680,7 @@ class UTMInterface:
             try:
                 self.serial_port.write(f"{cmd}\n".encode())
                 print(f"Sent reference command: {cmd}")
+                self.reference_widget.update_rref_display(value)
             except Exception as e:
                 tk.messagebox.showerror("Error", f"Failed to send reference command: {e}")
         else:
@@ -963,12 +972,14 @@ class UTMInterface:
                 else:
                     val = float(val_str)
                     
-                if 1000 <= val <= 100000:
+                if 1000 <= val <= 2000000: # Batas dinaikkan ke 2 Juta Ohm
                     # Update GUI widget
                     self.reference_widget.set_value(val)
                     
                     # Send confirmation back to serial
-                    if val >= 1000:
+                    if val >= 1000000:
+                        display_val = f"{val/1000000:g}M" # Format untuk Mega Ohm
+                    elif val >= 1000:
                         display_val = f"{val/1000:g}k"
                     else:
                         display_val = str(val)
@@ -978,7 +989,7 @@ class UTMInterface:
                         self.serial_port.write(f"{msg}\n".encode())
                         print(msg)
                 else:
-                    self.send_serial_error("Nilai harus antara 1k-100k ohm")
+                    self.send_serial_error("Nilai harus antara 1k-2M oh")
                     
             except ValueError:
                 self.send_serial_error("Nilai reference tidak valid")
@@ -1173,7 +1184,7 @@ class UTMInterface:
         # Update sample count
         self.status_vars['samples'].set(f"Samples: {len(self.data['time'])}")
         
-        self.update_plots()
+        #self.update_plots()
         
     def process_data(self, mass_val, disp_val, volt_val, res_val):
         # Legacy wrapper for backward compatibility if needed
